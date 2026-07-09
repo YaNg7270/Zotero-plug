@@ -1,0 +1,34 @@
+{
+  "name": "citation-map-word-com",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only Citation Map for Zotero citations in active Word documents via Windows COM.",
+  "scripts": {
+    "setup:cert": "powershell -ExecutionPolicy Bypass -File .\\scripts\\setup-dev-cert.ps1",
+    "setup:sideload": "powershell -ExecutionPolicy Bypass -File .\\scripts\\setup-word-sideload.ps1",
+    "dev": "vite --host localhost --port 3000",
+    "serve:com": "npm.cmd run build && node scripts/word-com-server.cjs",
+    "serve:word": "npm.cmd run build && node scripts/serve-word-addin.cjs",
+    "build": "tsc -b && npm run build:server && vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "test": "vitest run",
+    "preview": "vite preview --host 127.0.0.1 --port 3000"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "docx": "^9.1.1",
+    "fast-xml-parser": "^5.3.3",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@types/office-js": "^1.0.377",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.1",
+    "vitest": "^2.1.5"
+  }
+}

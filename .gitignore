@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-server/
+coverage/
+*.tsbuildinfo
+certs/
+*.log
+.DS_Store

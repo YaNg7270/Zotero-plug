@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "declaration": false,
+    "isolatedModules": false,
+    "lib": ["ES2020"],
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "noEmit": false,
+    "outDir": "dist-server",
+    "rootDir": "src",
+    "types": ["node"]
+  },
+  "include": ["src/types.ts", "src/word/parseWordOpenXml.ts"]
+}
