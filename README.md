@@ -1,65 +1,71 @@
-# Citation Map 引用地图与文库对比
+# 引用地图 — 便携版
 
-Citation Map 是一个只读的 Windows 本地工具，用于可视化当前 Word 文档中已经通过 Zotero 插入的文献及其引用位置，并与用户选择的 Zotero 标准集合进行双向对比。
+双击即用的 Windows 桌面工具，扫描 Word 文档中的 Zotero 引用并生成引用地图，支持与 Zotero 标准文库双向对比。
 
-## 功能
+**基于 Electron 打包，无需安装 Node.js、Office 加载项或任何运行时环境。**
 
-- 连接当前打开的桌面版 Word 文档。
-- 识别正文中的 Zotero 引文字段和合并引用。
-- 显示标题、作者、年份、引用编号和出现次数。
-- 显示章节、段落序号、附近文本和格式化引用。
-- 支持标题搜索、章节筛选和异常筛选。
-- 支持导出 Markdown、Excel、HTML 和 Word 报告。
-- 支持点击引用位置后回到 Word。
-- 从 Zotero 集合下拉框选择标准参考文库，固定递归包含全部子集合。
-- 显示已匹配、Word 已引用但标准文库缺失、标准文库已有但 Word 未引用、待确认候选和 Zotero 重复条目。
-- 按 Zotero key、DOI、ISBN、PMID、arXiv、URL、题名/年份/首位作者的固定顺序匹配。
-- 文库对比报告同样支持 Markdown、Excel、HTML 和 Word；Excel 使用五个分类工作表。
+## 下载
 
-工具不会修改 Word、Zotero 字段或 Zotero 文库，不会重排参考文献编号，也不会评价文献重要性或引用质量。
-
-## 扫描方式
-
-默认使用 Word 的只读 `Content.WordOpenXML` 快速通道，一次取得正文 XML 后在本地解析，避免逐段调用 COM。
-
-- 自动刷新每 15 秒检查一次。
-- 上一次扫描完成前不会启动重复扫描。
-- 文档未变化时复用缓存结果。
-- XML 快速通道失败时自动回退到逐段 COM 兼容扫描。
-- Word 定位在用户点击时才通过 COM 查找对应字段。
-
-第一版仍只扫描正文，不处理脚注、尾注和文本框。
-
-## 文库对比
-
-1. 保持 Zotero 桌面版运行，并启用本地 API。
-2. 在 Word 中打开目标文档，点击“扫描文档”。
-3. 切换到“文库对比”，选择作为标准参考文库的 Zotero 集合。
-4. 页面会自动读取该集合及全部子集合，并生成五类客观结果。
-5. Word 重新扫描或集合切换后会自动重算；Zotero 文库发生变化后点击“刷新文库”强制重新读取。
-
-Zotero 接口只使用 `GET /api/users/0/*`。附件、笔记和批注不计入可引用文献数量。第一版不支持群组库。
+进入 [Releases](https://github.com/YaNg7270/Zotero-plug/releases) 下载最新版 `引用地图-x.x.x-x64.exe`。
 
 ## 使用
 
+1. 打开 **Word** 和目标文档。
+2. 打开 **Zotero**（文库对比需要，开启本地 API）。
+3. 双击 `引用地图.exe`。
+4. 点击 **扫描文档** 生成引用地图。
+
+所有处理在本地完成，不会修改 Word 文档或 Zotero 文库。
+
+## 功能
+
+- 扫描当前 Word 文档中的 Zotero 插入文献。
+- 显示文献标题、作者、年份、引用编号和出现次数。
+- 显示所在章节、段落序号、附近文本。
+- 支持标题搜索、章节筛选、异常筛选。
+- 自动刷新（可选）。
+- 导出 Markdown、Excel、HTML、Word 报告。
+- 点击引用位置回到 Word 对应段落。
+- 选择 Zotero 标准集合进行双向对比（已匹配/待入库/库中未引用/待确认/重复条目）。
+- 对比报告同样支持四种格式导出。
+
+## 系统要求
+
+- Windows 10 或 11（64 位）
+- [Word](https://www.microsoft.com/microsoft-365/word)（桌面版，用于扫描文档）
+- [Zotero](https://www.zotero.org/) 桌面版（用于文库对比，默认开启本地 API）
+- PowerShell 5.1+（Windows 10/11 内置）
+
+> 即使没有 Word 或 Zotero，也可以点击"加载示例"体验完整 UI 和导出功能。
+
+## 自行构建
+
 ```powershell
-npm.cmd install
-npm.cmd run serve:com
+npm install
+npm run build        # 编译前端 + 服务端模块
+npm run dist         # 打包为便携 exe → release/
+npm run test         # 运行测试
 ```
 
-然后打开：
-
-```text
-http://localhost:3210
-```
-
-先启动 Zotero，再在 Word 中打开目标文档并点击“扫描文档”。长文档可以开启自动刷新，但每轮扫描会等待上一轮完成。
-
-## 验证
+### 预览模式
 
 ```powershell
-npm.cmd test
-npm.cmd run build
+npm run electron:dev # 构建后直接启动 Electron（重新加载更方便）
 ```
 
-旧的 Office.js 清单和旁加载脚本仍作为 legacy 文件保留，默认工作流使用 COM 本地服务。
+## 架构
+
+```
+引用地图.exe
+ ├─ Electron (Chromium + Node.js)
+ ├─ HTTP 本地服务 (Node.js, 动态端口)
+ │    ├─ Word COM ≒ PowerShell ≒ Word.Application
+ │    └─ Zotero API ≒ http://127.0.0.1:23119
+ └─ React 18 SPA
+```
+
+主要技术：Electron 43 · React 18 · Vite 6 · TypeScript 5 · fast-xml-parser
+
+## 许可
+
+MIT
