@@ -2,6 +2,7 @@
   "name": "citation-map-word-com",
   "version": "0.1.0",
   "private": true,
+  "main": "electron/main.cjs",
   "description": "Read-only Citation Map for Zotero citations in active Word documents via Windows COM.",
   "scripts": {
     "setup:cert": "powershell -ExecutionPolicy Bypass -File .\\scripts\\setup-dev-cert.ps1",
@@ -12,23 +13,50 @@
     "build": "tsc -b && npm run build:server && vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "test": "vitest run",
-    "preview": "vite preview --host 127.0.0.1 --port 3000"
+    "preview": "vite preview --host 127.0.0.1 --port 3000",
+    "electron:dev": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win --x64"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "^4.3.4",
-    "docx": "^9.1.1",
-    "fast-xml-parser": "^5.3.3",
-    "lucide-react": "^0.468.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "xlsx": "^0.18.5"
+    "fast-xml-parser": "^5.3.3"
   },
   "devDependencies": {
     "@types/office-js": "^1.0.377",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "docx": "^9.1.1",
+    "electron": "^43.1.0",
+    "electron-builder": "^26.15.3",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "sharp": "^0.35.3",
     "typescript": "^5.6.3",
     "vite": "^6.0.1",
-    "vitest": "^2.1.5"
+    "vitest": "^2.1.5",
+    "xlsx": "^0.18.5"
+  },
+  "build": {
+    "appId": "com.citationmap.app",
+    "productName": "引用地图",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-server/**/*",
+      "scripts/**/*",
+      "electron/**/*",
+      "node_modules/**/*"
+    ],
+    "asarUnpack": [
+      "scripts/*.ps1"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "build/icon.png",
+      "artifactName": "${productName}-${version}-${arch}.exe"
+    }
   }
 }

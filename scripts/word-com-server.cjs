@@ -3,16 +3,33 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 const { spawn } = require("child_process");
-const { parseWordOpenXml } = require("../dist-server/word/parseWordOpenXml.js");
 
-const root = path.resolve(__dirname, "..", "dist");
-const publicRoot = path.resolve(__dirname, "..", "public");
-const bridgeScript = path.resolve(__dirname, "word-com.ps1");
-const port = Number(process.env.PORT || 3210);
+const { parseWordOpenXml } = require("../dist-server/word/parseWordOpenXml.js");
+const {
+  getZoteroStatus,
+  getCollections,
+  getCollectionItems
+} = require("./zotero-local.cjs");
+
+// In packaged mode, word-com.ps1 is unpacked to app.asar.unpacked/scripts/
+// because PowerShell.exe can't read files inside the ASAR archive.
+function getBridgeScriptPath() {
+  const relativeScript = path.join("scripts", "word-com.ps1");
+  if (process.resourcesPath && !__dirname.includes("asar.unpacked")) {
+    return path.join(process.resourcesPath, "app.asar.unpacked", relativeScript);
+  }
+  return path.resolve(__dirname, "word-com.ps1");
+}
+
+const bridgeScript = getBridgeScriptPath();
 const powerShellTimeoutMs = 120000;
 
 let activeScan;
 let scanCache;
+
+// Cache resolved static file paths to avoid repeated fs.existsSync calls
+const pathCache = new Map();
+const PATH_CACHE_MAX = 50;
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -24,37 +41,86 @@ const mimeTypes = {
   ".map": "application/json; charset=utf-8"
 };
 
-const server = http.createServer(async (request, response) => {
-  try {
-    const url = new URL(request.url || "/", `http://localhost:${port}`);
+function createRequestHandler(port, root, publicRoot) {
+  return async (request, response) => {
+    try {
+      const url = new URL(request.url || "/", `http://127.0.0.1:${port}`);
 
-    if (url.pathname === "/api/word/status" && request.method === "GET") {
-      await handleWordAction(response, "status");
-      return;
+      if (url.pathname === "/api/word/status" && request.method === "GET") {
+        await handleWordAction(response, "status");
+        return;
+      }
+
+      if (url.pathname === "/api/word/scan" && request.method === "POST") {
+        await handleScan(response);
+        return;
+      }
+
+      if (url.pathname === "/api/word/navigate" && request.method === "POST") {
+        await handleWordAction(response, "navigate", await readRequestBody(request));
+        return;
+      }
+
+      if (url.pathname === "/api/zotero/status" && request.method === "GET") {
+        writeJson(response, 200, await getZoteroStatus());
+        return;
+      }
+
+      if (url.pathname === "/api/zotero/collections" && request.method === "GET") {
+        const collections = await getCollections(url.searchParams.get("refresh") === "true");
+        writeJson(response, 200, { ok: true, collections });
+        return;
+      }
+
+      const collectionItemsMatch = url.pathname.match(/^\/api\/zotero\/collections\/([^/]+)\/items$/);
+      if (collectionItemsMatch && request.method === "GET") {
+        const payload = await getCollectionItems(
+          decodeURIComponent(collectionItemsMatch[1]),
+          url.searchParams.get("refresh") === "true"
+        );
+        writeJson(response, 200, payload);
+        return;
+      }
+
+      serveStatic(url.pathname, response, root, publicRoot);
+    } catch (error) {
+      writeJson(response, error && error.statusCode ? error.statusCode : 500, {
+        ok: false,
+        message: error instanceof Error ? error.message : "Unexpected local server error."
+      });
     }
+  };
+}
 
-    if (url.pathname === "/api/word/scan" && request.method === "POST") {
-      await handleScan(response);
-      return;
-    }
+/**
+ * Start the HTTP server. Returns the server instance (listening).
+ */
+function startServer(port) {
+  return new Promise((resolve, reject) => {
+    const root = path.resolve(__dirname, "..", "dist");
+    const publicRoot = path.resolve(__dirname, "..", "public");
+    const handler = createRequestHandler(port, root, publicRoot);
+    const server = http.createServer(handler);
 
-    if (url.pathname === "/api/word/navigate" && request.method === "POST") {
-      await handleWordAction(response, "navigate", await readRequestBody(request));
-      return;
-    }
-
-    serveStatic(url.pathname, response);
-  } catch (error) {
-    writeJson(response, 500, {
-      ok: false,
-      message: error instanceof Error ? error.message : "Unexpected local server error."
+    server.on("error", reject);
+    server.listen(port, "127.0.0.1", () => {
+      console.log(`Citation Map COM server is running at http://127.0.0.1:${port}`);
+      resolve(server);
     });
-  }
-});
+  });
+}
 
-server.listen(port, "localhost", () => {
-  console.log(`Citation Map COM server is running at http://localhost:${port}`);
-});
+/**
+ * Stop the HTTP server gracefully.
+ */
+function stopServer(server) {
+  activeScan = undefined;
+  scanCache = undefined;
+  pathCache.clear();
+  if (server) {
+    server.close();
+  }
+}
 
 async function handleScan(response) {
   const joinedExistingScan = Boolean(activeScan);
@@ -234,8 +300,8 @@ function runPowerShell(action, input) {
   });
 }
 
-function serveStatic(pathname, response) {
-  const filePath = resolveRequestPath(pathname);
+function serveStatic(pathname, response, root, publicRoot) {
+  const filePath = resolveRequestPath(pathname, root, publicRoot);
 
   if (!filePath) {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
@@ -258,19 +324,33 @@ function serveStatic(pathname, response) {
   });
 }
 
-function resolveRequestPath(pathname) {
+function resolveRequestPath(pathname, root, publicRoot) {
   const candidateRoots = pathname.startsWith("/assets/") ? [root, publicRoot] : [root];
   const relativePath = pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1));
+
+  // Check cache first
+  const cacheKey = `${candidateRoots[0]}:${relativePath}`;
+  const cached = pathCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached === "!" ? undefined : cached;
+  }
 
   for (const candidateRoot of candidateRoots) {
     const candidate = path.resolve(candidateRoot, relativePath);
     if (candidate.startsWith(candidateRoot) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      if (pathCache.size < PATH_CACHE_MAX) {
+        pathCache.set(cacheKey, candidate);
+      }
       return candidate;
     }
   }
 
   const fallback = path.resolve(root, "index.html");
-  return fs.existsSync(fallback) ? fallback : undefined;
+  const result = fs.existsSync(fallback) ? fallback : undefined;
+  if (pathCache.size < PATH_CACHE_MAX) {
+    pathCache.set(cacheKey, result || "!");
+  }
+  return result;
 }
 
 function writeJson(response, status, payload) {
@@ -289,5 +369,16 @@ function readRequestBody(request) {
       body += chunk;
     });
     request.on("end", () => resolve(body || "{}"));
+  });
+}
+
+module.exports = { startServer, stopServer };
+
+// Standalone mode: start server immediately when run directly
+if (require.main === module) {
+  const standalonePort = Number(process.env.PORT || 3210);
+  startServer(standalonePort).catch((error) => {
+    console.error("Failed to start server:", error);
+    process.exit(1);
   });
 }

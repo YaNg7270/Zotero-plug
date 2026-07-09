@@ -6,3 +6,9 @@ coverage/
 certs/
 *.log
 .DS_Store
+
+# Electron build outputs
+release/
+release-*/
+build-portable/
+build/icon-*.png

@@ -1,6 +1,6 @@
-# Citation Map 引用地图
+# Citation Map 引用地图与文库对比
 
-Citation Map 是一个只读的 Windows 本地工具，用于可视化当前 Word 文档中已经通过 Zotero 插入的文献及其引用位置。
+Citation Map 是一个只读的 Windows 本地工具，用于可视化当前 Word 文档中已经通过 Zotero 插入的文献及其引用位置，并与用户选择的 Zotero 标准集合进行双向对比。
 
 ## 功能
 
@@ -11,8 +11,12 @@ Citation Map 是一个只读的 Windows 本地工具，用于可视化当前 Wor
 - 支持标题搜索、章节筛选和异常筛选。
 - 支持导出 Markdown、Excel、HTML 和 Word 报告。
 - 支持点击引用位置后回到 Word。
+- 从 Zotero 集合下拉框选择标准参考文库，固定递归包含全部子集合。
+- 显示已匹配、Word 已引用但标准文库缺失、标准文库已有但 Word 未引用、待确认候选和 Zotero 重复条目。
+- 按 Zotero key、DOI、ISBN、PMID、arXiv、URL、题名/年份/首位作者的固定顺序匹配。
+- 文库对比报告同样支持 Markdown、Excel、HTML 和 Word；Excel 使用五个分类工作表。
 
-工具不会修改 Zotero 字段、重排参考文献编号或评价文献重要性。
+工具不会修改 Word、Zotero 字段或 Zotero 文库，不会重排参考文献编号，也不会评价文献重要性或引用质量。
 
 ## 扫描方式
 
@@ -25,6 +29,16 @@ Citation Map 是一个只读的 Windows 本地工具，用于可视化当前 Wor
 - Word 定位在用户点击时才通过 COM 查找对应字段。
 
 第一版仍只扫描正文，不处理脚注、尾注和文本框。
+
+## 文库对比
+
+1. 保持 Zotero 桌面版运行，并启用本地 API。
+2. 在 Word 中打开目标文档，点击“扫描文档”。
+3. 切换到“文库对比”，选择作为标准参考文库的 Zotero 集合。
+4. 页面会自动读取该集合及全部子集合，并生成五类客观结果。
+5. Word 重新扫描或集合切换后会自动重算；Zotero 文库发生变化后点击“刷新文库”强制重新读取。
+
+Zotero 接口只使用 `GET /api/users/0/*`。附件、笔记和批注不计入可引用文献数量。第一版不支持群组库。
 
 ## 使用
 
@@ -39,7 +53,7 @@ npm.cmd run serve:com
 http://localhost:3210
 ```
 
-先在 Word 中打开目标文档，再点击“扫描文档”。长文档可以开启自动刷新，但每轮扫描会等待上一轮完成。
+先启动 Zotero，再在 Word 中打开目标文档并点击“扫描文档”。长文档可以开启自动刷新，但每轮扫描会等待上一轮完成。
 
 ## 验证
 

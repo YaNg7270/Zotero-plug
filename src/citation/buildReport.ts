@@ -51,6 +51,7 @@ export function buildCitationMapReport(paragraphs: RawWordParagraph[], documentT
           existing.occurrences.push(occurrence);
           existing.occurrenceCount = existing.occurrences.length;
           existing.zoteroUris = unique([...existing.zoteroUris, ...item.zoteroUris]);
+          existing.identifiers = mergeIdentifiers(existing.identifiers, item.identifiers);
           existing.citationNumbers = unique([
             ...existing.citationNumbers,
             ...(item.citationNumber ? [item.citationNumber] : [])
@@ -62,6 +63,7 @@ export function buildCitationMapReport(paragraphs: RawWordParagraph[], documentT
             title: item.title,
             authors: item.authors,
             year: item.year,
+            identifiers: item.identifiers,
             citationNumbers: item.citationNumber ? [item.citationNumber] : [],
             occurrenceCount: 1,
             occurrences: [occurrence]
@@ -156,6 +158,20 @@ function createNearbyText(text: string): string {
 
 function unique<T>(items: T[]): T[] {
   return Array.from(new Set(items));
+}
+
+function mergeIdentifiers(
+  current: CitationEntry["identifiers"],
+  next: CitationEntry["identifiers"]
+): CitationEntry["identifiers"] {
+  return {
+    doi: current.doi ?? next.doi,
+    isbn: current.isbn ?? next.isbn,
+    pmid: current.pmid ?? next.pmid,
+    arxivId: current.arxivId ?? next.arxivId,
+    url: current.url ?? next.url,
+    zoteroItemKeys: unique([...current.zoteroItemKeys, ...next.zoteroItemKeys])
+  };
 }
 
 function compareCitationEntries(a: CitationEntry, b: CitationEntry): number {
