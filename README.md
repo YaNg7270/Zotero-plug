@@ -17,6 +17,12 @@
 
 所有处理在本地完成，不会修改 Word 文档或 Zotero 文库。
 
+## 截图
+
+| 引用地图视图 | 文库对比视图 |
+|---|---|
+| ![引用地图](screenshot/citation-map-light.png) | ![文库对比](screenshot/library-comparison-light.png) |
+
 ## 功能
 
 - 扫描当前 Word 文档中的 Zotero 插入文献。
