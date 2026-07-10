@@ -10,7 +10,9 @@
     "serve:com": "npm.cmd run build && node scripts/word-com-server.cjs",
     "serve:word": "npm.cmd run build && node scripts/serve-word-addin.cjs",
     "build": "tsc -b && npm run build:server && vite build",
+    "build:portable:web": "tsc -b && npm run build:server && vite build --mode portable",
     "build:server": "tsc -p tsconfig.server.json",
+    "package:exe": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\package-portable.ps1",
     "test": "vitest run",
     "preview": "vite preview --host 127.0.0.1 --port 3000"
   },

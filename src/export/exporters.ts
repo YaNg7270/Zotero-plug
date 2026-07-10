@@ -1,6 +1,7 @@
 import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
 import * as XLSX from "xlsx";
 import type { CitationAnomaly, CitationAnomalyType, CitationEntry, CitationMapReport } from "../types";
+import { referenceSource } from "./referenceSource";
 
 export type ExportFormat = "markdown" | "html" | "excel" | "word";
 
@@ -23,11 +24,11 @@ export async function exportReport(report: CitationMapReport, format: ExportForm
   }
 
   if (format === "excel") {
-    downloadExcel(report);
+    XLSX.writeFile(createCitationMapWorkbook(report), "citation-map.xlsx");
     return;
   }
 
-  await downloadWord(report);
+  downloadBlob("citation-map.docx", await createCitationMapWordBlob(report));
 }
 
 export function toMarkdown(report: CitationMapReport): string {
@@ -39,12 +40,12 @@ export function toMarkdown(report: CitationMapReport): string {
     "",
     "## 文献列表",
     "",
-    "| 引用编号 | 标题 | 作者 | 年份 | 出现次数 |",
-    "| --- | --- | --- | --- | --- |",
+    "| 引用编号 | 标题 | 作者 | 年份 | 来源 | 出现次数 |",
+    "| --- | --- | --- | --- | --- | --- |",
     ...report.references.map((entry) => {
       return `| ${entry.citationNumbers.join(", ") || "-"} | ${escapeMarkdown(entry.title)} | ${escapeMarkdown(
         entry.authors.join("; ") || "-"
-      )} | ${entry.year ?? "-"} | ${entry.occurrenceCount} |`;
+      )} | ${entry.year ?? "-"} | ${escapeMarkdown(referenceSource(entry))} | ${entry.occurrenceCount} |`;
     }),
     "",
     "## 引用位置",
@@ -87,7 +88,7 @@ export function toHtml(report: CitationMapReport): string {
 </html>`;
 }
 
-function downloadExcel(report: CitationMapReport): void {
+export function createCitationMapWorkbook(report: CitationMapReport): XLSX.WorkBook {
   const workbook = XLSX.utils.book_new();
 
   XLSX.utils.book_append_sheet(
@@ -98,6 +99,7 @@ function downloadExcel(report: CitationMapReport): void {
         标题: entry.title,
         作者: entry.authors.join("; "),
         年份: entry.year ?? "",
+        来源: referenceSource(entry),
         出现次数: entry.occurrenceCount,
         "Zotero URI": entry.zoteroUris.join("; ")
       }))
@@ -137,10 +139,10 @@ function downloadExcel(report: CitationMapReport): void {
     "异常引用"
   );
 
-  XLSX.writeFile(workbook, "citation-map.xlsx");
+  return workbook;
 }
 
-async function downloadWord(report: CitationMapReport): Promise<void> {
+export async function createCitationMapWordBlob(report: CitationMapReport): Promise<Blob> {
   const doc = new Document({
     sections: [
       {
@@ -150,12 +152,13 @@ async function downloadWord(report: CitationMapReport): Promise<void> {
           ...(report.documentTitle ? [new Paragraph(`文档：${report.documentTitle}`)] : []),
           new Paragraph({ children: [new TextRun({ text: "文献列表", bold: true, size: 26 })] }),
           tableFromRows([
-            ["引用编号", "标题", "作者", "年份", "出现次数"],
+            ["引用编号", "标题", "作者", "年份", "来源", "出现次数"],
             ...report.references.map((entry) => [
               entry.citationNumbers.join(", ") || "-",
               entry.title,
               entry.authors.join("; ") || "-",
               entry.year ?? "-",
+              referenceSource(entry),
               String(entry.occurrenceCount)
             ])
           ]),
@@ -188,8 +191,7 @@ async function downloadWord(report: CitationMapReport): Promise<void> {
     ]
   });
 
-  const blob = await Packer.toBlob(doc);
-  downloadBlob("citation-map.docx", blob);
+  return Packer.toBlob(doc);
 }
 
 function tableFromRows(rows: string[][]): Table {
@@ -243,12 +245,12 @@ function anomaliesToMarkdown(anomalies: CitationAnomaly[]): string[] {
 }
 
 function referencesTable(references: CitationEntry[]): string {
-  return `<table><thead><tr><th>引用编号</th><th>标题</th><th>作者</th><th>年份</th><th>出现次数</th></tr></thead><tbody>${references
+  return `<table><thead><tr><th>引用编号</th><th>标题</th><th>作者</th><th>年份</th><th>来源</th><th>出现次数</th></tr></thead><tbody>${references
     .map(
       (entry) =>
         `<tr><td>${escapeHtml(entry.citationNumbers.join(", ") || "-")}</td><td>${escapeHtml(entry.title)}</td><td>${escapeHtml(
           entry.authors.join("; ") || "-"
-        )}</td><td>${escapeHtml(entry.year ?? "-")}</td><td>${entry.occurrenceCount}</td></tr>`
+        )}</td><td>${escapeHtml(entry.year ?? "-")}</td><td>${escapeHtml(referenceSource(entry))}</td><td>${entry.occurrenceCount}</td></tr>`
     )
     .join("")}</tbody></table>`;
 }

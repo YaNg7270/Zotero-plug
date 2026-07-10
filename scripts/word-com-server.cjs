@@ -4,6 +4,13 @@ const http = require("http");
 const path = require("path");
 const { spawn } = require("child_process");
 const { parseWordOpenXml } = require("../dist-server/word/parseWordOpenXml.js");
+const {
+  getZoteroStatus,
+  getCollections,
+  getCollectionItems,
+  getRawCollections,
+  getRawCollectionItems
+} = require("./zotero-local.cjs");
 
 const root = path.resolve(__dirname, "..", "dist");
 const publicRoot = path.resolve(__dirname, "..", "public");
@@ -43,9 +50,46 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    if (url.pathname === "/api/zotero/status" && request.method === "GET") {
+      writeJson(response, 200, await getZoteroStatus());
+      return;
+    }
+
+    if (url.pathname === "/api/zotero/collections" && request.method === "GET") {
+      const collections = await getCollections(url.searchParams.get("refresh") === "true");
+      writeJson(response, 200, { ok: true, collections });
+      return;
+    }
+
+    if (url.pathname === "/api/zotero/raw/collections" && request.method === "GET") {
+      writeJson(response, 200, { ok: true, collections: await getRawCollections() });
+      return;
+    }
+
+    const rawCollectionItemsMatch = url.pathname.match(
+      /^\/api\/zotero\/raw\/collections\/([^/]+)\/items$/
+    );
+    if (rawCollectionItemsMatch && request.method === "GET") {
+      writeJson(response, 200, {
+        ok: true,
+        items: await getRawCollectionItems(decodeURIComponent(rawCollectionItemsMatch[1]))
+      });
+      return;
+    }
+
+    const collectionItemsMatch = url.pathname.match(/^\/api\/zotero\/collections\/([^/]+)\/items$/);
+    if (collectionItemsMatch && request.method === "GET") {
+      const payload = await getCollectionItems(
+        decodeURIComponent(collectionItemsMatch[1]),
+        url.searchParams.get("refresh") === "true"
+      );
+      writeJson(response, 200, payload);
+      return;
+    }
+
     serveStatic(url.pathname, response);
   } catch (error) {
-    writeJson(response, 500, {
+    writeJson(response, error && error.statusCode ? error.statusCode : 500, {
       ok: false,
       message: error instanceof Error ? error.message : "Unexpected local server error."
     });

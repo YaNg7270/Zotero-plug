@@ -11,7 +11,7 @@ const httpsOptions = existsSync(pfxPath)
     }
   : undefined;
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   server: {
     https: httpsOptions,
@@ -20,6 +20,6 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    sourcemap: true
+    sourcemap: mode !== "portable"
   }
-});
+}));

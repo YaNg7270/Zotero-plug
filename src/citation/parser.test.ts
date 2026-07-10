@@ -15,6 +15,7 @@ function zoteroField(result: string, ids: string[], locatorId?: string) {
         uris: [`http://zotero.org/users/local/items/${id}`],
         itemData: {
           id,
+          type: "article-journal",
           title: `Title ${id}`,
           author: [{ given: "Jane", family: "Doe" }],
           issued: { "date-parts": [[2024]] }
@@ -48,6 +49,7 @@ describe("Zotero field parsing", () => {
     const report = buildCitationMapReport(paragraphs);
 
     expect(report.references).toHaveLength(4);
+    expect(report.references[0].itemType).toBe("article-journal");
     expect(report.references.map((entry) => entry.citationNumbers[0])).toEqual(["1", "2", "3", "4"]);
     expect(report.anomalies).toHaveLength(0);
   });

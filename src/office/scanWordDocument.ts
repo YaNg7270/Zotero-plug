@@ -1,5 +1,14 @@
 import type { CitationOccurrence, RawWordParagraph, WordComStatus, WordScanMeta } from "../types";
 import { buildCitationMapReport } from "../citation/buildReport";
+import { parseWordOpenXml } from "../word/parseWordOpenXml";
+
+let portableScanCache:
+  | {
+      documentKey?: string;
+      contentHash: string;
+      report: ReturnType<typeof buildCitationMapReport>;
+    }
+  | undefined;
 
 export async function scanCurrentWordDocument() {
   const payload = await postJson<WordScanResponse>("/api/word/scan");
@@ -8,9 +17,40 @@ export async function scanCurrentWordDocument() {
     throw new Error(localizeBridgeMessage(payload.message, "无法扫描当前 Word 文档。"));
   }
 
+  if (payload.paragraphs) {
+    return {
+      ...buildCitationMapReport(payload.paragraphs, payload.documentTitle ?? payload.documentName),
+      scanMeta: payload.scanMeta
+    };
+  }
+
+  if (!payload.documentXml || !payload.contentHash) {
+    throw new Error("Word 扫描结果中缺少正文数据。");
+  }
+
+  if (
+    portableScanCache?.contentHash === payload.contentHash &&
+    portableScanCache.documentKey === payload.documentKey
+  ) {
+    return {
+      ...portableScanCache.report,
+      scanMeta: withPortableScanMeta(payload.scanMeta, 0, true)
+    };
+  }
+
+  const parseStartedAt = performance.now();
+  const paragraphs = parseWordOpenXml(payload.documentXml);
+  const parseMs = Math.round(performance.now() - parseStartedAt);
+  const report = buildCitationMapReport(paragraphs, payload.documentTitle ?? payload.documentName);
+  portableScanCache = {
+    documentKey: payload.documentKey,
+    contentHash: payload.contentHash,
+    report
+  };
+
   return {
-    ...buildCitationMapReport(payload.paragraphs, payload.documentTitle ?? payload.documentName),
-    scanMeta: payload.scanMeta
+    ...report,
+    scanMeta: withPortableScanMeta(payload.scanMeta, parseMs, false)
   };
 }
 
@@ -88,7 +128,10 @@ interface WordScanResponse {
   ok: boolean;
   documentName?: string;
   documentTitle?: string;
-  paragraphs: RawWordParagraph[];
+  documentKey?: string;
+  documentXml?: string;
+  contentHash?: string;
+  paragraphs?: RawWordParagraph[];
   scanMeta?: WordScanMeta;
   message?: string;
 }
@@ -96,4 +139,25 @@ interface WordScanResponse {
 interface WordNavigateResponse {
   ok: boolean;
   message?: string;
+}
+
+function withPortableScanMeta(
+  scanMeta: WordScanMeta | undefined,
+  parseMs: number,
+  cached: boolean
+): WordScanMeta {
+  const base = scanMeta ?? {
+    mode: "word_open_xml" as const,
+    cached: false,
+    snapshotMs: 0,
+    parseMs: 0,
+    totalMs: 0
+  };
+
+  return {
+    ...base,
+    cached,
+    parseMs,
+    totalMs: base.totalMs + parseMs
+  };
 }

@@ -3,7 +3,9 @@ import {
   BookOpenText,
   Download,
   FileSearch,
+  Library,
   LocateFixed,
+  Map as MapIcon,
   RefreshCw,
   Search
 } from "lucide-react";
@@ -11,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exportReport, type ExportFormat } from "../export/exporters";
 import { getWordStatus, navigateToWordLocation, scanCurrentWordDocument } from "../office/scanWordDocument";
 import { createSampleReport } from "../sampleData";
+import { LibraryCompareView } from "./LibraryCompareView";
 import type {
   CitationAnomaly,
   CitationAnomalyType,
@@ -37,6 +40,7 @@ const exportLabels: Record<ExportFormat, string> = {
 };
 
 export function App() {
+  const [activeView, setActiveView] = useState<"map" | "library">("map");
   const [report, setReport] = useState<CitationMapReport | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -195,7 +199,7 @@ export function App() {
   }
 
   return (
-    <main className="app-shell">
+    <main className={`app-shell ${activeView === "library" ? "library-mode" : "map-mode"}`}>
       <header className="topbar">
         <div className="brand-block">
           <span className="brand-mark" aria-hidden="true">
@@ -203,7 +207,7 @@ export function App() {
           </span>
           <div>
             <h1>引用地图</h1>
-            <p>Word 文档中的 Zotero 文献与引用位置</p>
+            <p>Word 引用 × Zotero 标准文库</p>
           </div>
         </div>
         <div className="actions">
@@ -231,7 +235,28 @@ export function App() {
         <p className="scan-message">{status}</p>
       </section>
 
-      <section className="toolbar" aria-label="引用地图工具栏">
+      <nav className="view-tabs" aria-label="功能视图">
+        <button
+          className={activeView === "map" ? "selected" : undefined}
+          onClick={() => setActiveView("map")}
+          aria-pressed={activeView === "map"}
+        >
+          <MapIcon size={17} />
+          引用地图
+        </button>
+        <button
+          className={activeView === "library" ? "selected" : undefined}
+          onClick={() => setActiveView("library")}
+          aria-pressed={activeView === "library"}
+        >
+          <Library size={17} />
+          文库对比
+        </button>
+      </nav>
+
+      {activeView === "map" ? (
+        <>
+          <section className="toolbar" aria-label="引用地图工具栏">
         <div className="filter-group">
           <label className="search-box">
             <Search size={17} aria-hidden="true" />
@@ -278,18 +303,18 @@ export function App() {
             </button>
           ))}
         </div>
-      </section>
+          </section>
 
-      {!report ? (
-        <section className="empty-state">
-          <span className="empty-icon">
-            <FileSearch size={32} />
-          </span>
-          <h2>{isScanning ? "正在读取文档" : "尚未生成引用地图"}</h2>
-          <p>{isScanning ? "正在整理 Zotero 字段和引用位置，请稍候。" : "打开 Word 文档后点击“扫描文档”，也可以先加载示例查看效果。"}</p>
-        </section>
-      ) : (
-        <section className="workspace">
+          {!report ? (
+            <section className="empty-state">
+              <span className="empty-icon">
+                <FileSearch size={32} />
+              </span>
+              <h2>{isScanning ? "正在读取文档" : "尚未生成引用地图"}</h2>
+              <p>{isScanning ? "正在整理 Zotero 字段和引用位置，请稍候。" : "打开 Word 文档后点击“扫描文档”，也可以先加载示例查看效果。"}</p>
+            </section>
+          ) : (
+            <section className="workspace">
           <aside className="reference-list" aria-label="文献列表">
             <div className="list-heading">
               <div>
@@ -333,7 +358,11 @@ export function App() {
               <NoResults />
             )}
           </article>
-        </section>
+            </section>
+          )}
+        </>
+      ) : (
+        <LibraryCompareView report={report} />
       )}
     </main>
   );

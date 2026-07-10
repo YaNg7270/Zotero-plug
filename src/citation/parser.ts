@@ -16,12 +16,19 @@ interface CslCitationItem {
 
 interface CslItemData {
   id?: string | number;
+  type?: string;
   title?: string;
   author?: CslName[];
   issued?: {
     "date-parts"?: Array<Array<string | number>>;
   };
   URL?: string;
+  DOI?: string;
+  ISBN?: string;
+  PMID?: string;
+  archive?: string;
+  archive_location?: string;
+  source?: string;
 }
 
 interface CslName {
@@ -33,9 +40,11 @@ interface CslName {
 export interface ParsedCitationItem {
   entryId: string;
   zoteroUris: string[];
+  itemType?: string;
   title: string;
   authors: string[];
   year?: string;
+  identifiers: import("../types").ReferenceIdentifiers;
   citationNumber?: string;
 }
 
@@ -189,11 +198,34 @@ function toParsedCitationItem(item: CslCitationItem, citationNumber?: string): P
   return {
     entryId: zoteroUris[0] ?? String(fallbackId),
     zoteroUris,
+    itemType: data?.type,
     title: data?.title?.trim() || "未命名 Zotero 条目",
     authors: formatAuthors(data?.author ?? []),
     year: extractYear(data),
+    identifiers: {
+      doi: data?.DOI,
+      isbn: data?.ISBN,
+      pmid: data?.PMID,
+      arxivId: extractArxivId(data),
+      url: data?.URL,
+      zoteroItemKeys: zoteroUris.flatMap(extractZoteroItemKey)
+    },
     citationNumber
   };
+}
+
+function extractZoteroItemKey(uri: string): string[] {
+  const match = uri.match(/\/items\/([A-Z0-9]{8})(?:$|[/?#])/i);
+  return match ? [match[1].toUpperCase()] : [];
+}
+
+function extractArxivId(data?: CslItemData): string | undefined {
+  if (data?.archive?.toLowerCase() === "arxiv" && data.archive_location) {
+    return data.archive_location;
+  }
+
+  const source = [data?.URL, data?.source].filter(Boolean).join(" ");
+  return source.match(/(?:arxiv(?:\.org\/abs\/|:)\s*)([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)/i)?.[1];
 }
 
 function formatAuthors(authors: CslName[]): string[] {
