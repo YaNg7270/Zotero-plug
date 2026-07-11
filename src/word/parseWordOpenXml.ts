@@ -1,5 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
-import type { RawWordField, RawWordParagraph } from "../types";
+import type { RawWordField, RawWordParagraph, RawWordTextRun } from "../types";
 
 type OrderedNode = Record<string, unknown>;
 
@@ -7,6 +7,8 @@ interface FieldToken {
   type: "begin" | "separate" | "end" | "instruction" | "text" | "simple";
   value?: string;
   result?: string;
+  superscript?: boolean;
+  runIndex?: number;
 }
 
 interface ActiveField {
@@ -14,11 +16,27 @@ interface ActiveField {
   result: string;
   phase: "instruction" | "result";
   fieldIndex: number;
+  resultStart?: number;
 }
 
 interface ParseCounters {
   fieldIndex: number;
   zoteroIndex: number;
+}
+
+interface ParagraphNode {
+  node: OrderedNode;
+  container: "body" | "table";
+}
+
+interface NumberingLevel {
+  start: number;
+  format: string;
+  text: string;
+}
+
+interface NumberingResolver {
+  resolve(paragraph: OrderedNode): string | undefined;
 }
 
 const parser = new XMLParser({
@@ -44,12 +62,13 @@ export function parseWordOpenXml(xml: string): RawWordParagraph[] {
   }
 
   const styleNames = readParagraphStyleNames(parsed);
-  const paragraphNodes: OrderedNode[] = [];
+  const paragraphNodes: ParagraphNode[] = [];
   collectParagraphNodes(childNodes(bodyNode), paragraphNodes);
+  const numbering = createNumberingResolver(parsed);
 
   const counters: ParseCounters = { fieldIndex: 0, zoteroIndex: 0 };
   return paragraphNodes.map((paragraph, index) =>
-    parseParagraph(paragraph, index + 1, styleNames, counters)
+    parseParagraph(paragraph.node, index + 1, styleNames, counters, paragraph.container, numbering)
   );
 }
 
@@ -57,14 +76,45 @@ function parseParagraph(
   paragraph: OrderedNode,
   paragraphIndex: number,
   styleNames: Map<string, string>,
-  counters: ParseCounters
+  counters: ParseCounters,
+  container: "body" | "table",
+  numbering: NumberingResolver
 ): RawWordParagraph {
   const tokens: FieldToken[] = [];
-  collectTokens(childNodes(paragraph), tokens);
+  collectTokens(childNodes(paragraph), tokens, { nextRunIndex: 0 });
 
   const fields: RawWordField[] = [];
+  const textRuns: Array<RawWordTextRun & { runIndex?: number }> = [];
   const activeFields: ActiveField[] = [];
   let visibleText = "";
+
+  const appendVisibleText = (value: string, token: FieldToken) => {
+    if (!value) {
+      return;
+    }
+    const start = visibleText.length;
+    visibleText += value;
+    const end = visibleText.length;
+    const previous = textRuns[textRuns.length - 1];
+    if (
+      previous &&
+      previous.end === start &&
+      previous.superscript === Boolean(token.superscript) &&
+      token.runIndex !== undefined &&
+      token.runIndex === previous.runIndex
+    ) {
+      previous.text += value;
+      previous.end = end;
+      return;
+    }
+    textRuns.push({
+      text: value,
+      start,
+      end,
+      superscript: Boolean(token.superscript),
+      runIndex: token.runIndex
+    });
+  };
 
   const finishField = (field: ActiveField) => {
     const code = field.code.replace(/\s+/g, " ").trim();
@@ -79,7 +129,9 @@ function parseParagraph(
       result: field.result.replace(/\s+/g, " ").trim(),
       type: /^\s*ADDIN\b/i.test(code) ? "Addin" : undefined,
       locatorId,
-      fieldIndex: field.fieldIndex
+      fieldIndex: field.fieldIndex,
+      resultStart: field.resultStart,
+      resultEnd: field.resultStart === undefined ? undefined : visibleText.length
     });
   };
 
@@ -89,7 +141,8 @@ function parseParagraph(
         code: "",
         result: "",
         phase: "instruction",
-        fieldIndex: ++counters.fieldIndex
+        fieldIndex: ++counters.fieldIndex,
+        resultStart: undefined
       });
       continue;
     }
@@ -106,6 +159,7 @@ function parseParagraph(
       const current = activeFields[activeFields.length - 1];
       if (current) {
         current.phase = "result";
+        current.resultStart = visibleText.length;
       }
       continue;
     }
@@ -122,14 +176,15 @@ function parseParagraph(
       const value = token.result ?? "";
       appendResult(activeFields, value);
       if (activeFields.every((field) => field.phase === "result")) {
-        visibleText += value;
+        appendVisibleText(value, token);
       }
 
       finishField({
         code: token.value ?? "",
         result: value,
         phase: "result",
-        fieldIndex: ++counters.fieldIndex
+        fieldIndex: ++counters.fieldIndex,
+        resultStart: Math.max(0, visibleText.length - value.length)
       });
       continue;
     }
@@ -137,7 +192,7 @@ function parseParagraph(
     const value = token.value ?? "";
     appendResult(activeFields, value);
     if (activeFields.every((field) => field.phase === "result")) {
-      visibleText += value;
+      appendVisibleText(value, token);
     }
   }
 
@@ -146,11 +201,66 @@ function parseParagraph(
   }
 
   const styleId = readParagraphStyleId(paragraph);
+  const formatting = readParagraphFormatting(paragraph);
   return {
     index: paragraphIndex,
     text: visibleText,
     styleBuiltIn: styleId ? styleNames.get(styleId) ?? styleId : undefined,
-    fields
+    fields,
+    textRuns: textRuns.map(({ text, start, end, superscript }) => ({ text, start, end, superscript })),
+    container,
+    listLabel: numbering.resolve(paragraph),
+    ...formatting
+  };
+}
+
+function readParagraphFormatting(paragraph: OrderedNode): Pick<
+  RawWordParagraph,
+  "outlineLevel" | "alignment" | "boldRatio" | "fontSize"
+> {
+  const properties = childNodes(paragraph).find((node) => elementName(node) === "pPr");
+  const outlineNode = properties
+    ? childNodes(properties).find((node) => elementName(node) === "outlineLvl")
+    : undefined;
+  const alignmentNode = properties
+    ? childNodes(properties).find((node) => elementName(node) === "jc")
+    : undefined;
+  const runs = findElements(childNodes(paragraph), "r");
+  let visibleCharacters = 0;
+  let boldCharacters = 0;
+  let maximumHalfPoints = 0;
+
+  for (const run of runs) {
+    const textLength = readVisibleText(childNodes(run)).replace(/\s/g, "").length;
+    if (textLength === 0) {
+      continue;
+    }
+    visibleCharacters += textLength;
+    const runProperties = childNodes(run).find((node) => elementName(node) === "rPr");
+    if (!runProperties) {
+      continue;
+    }
+    const boldNode = childNodes(runProperties).find((node) => elementName(node) === "b");
+    if (boldNode && attribute(boldNode, "val") !== "0" && attribute(boldNode, "val") !== "false") {
+      boldCharacters += textLength;
+    }
+    const sizeNode = childNodes(runProperties).find((node) => elementName(node) === "sz");
+    maximumHalfPoints = Math.max(maximumHalfPoints, Number(sizeNode ? attribute(sizeNode, "val") : 0) || 0);
+  }
+
+  const alignment = alignmentNode ? attribute(alignmentNode, "val") : undefined;
+  return {
+    outlineLevel: outlineNode ? (Number(attribute(outlineNode, "val")) || 0) + 1 : undefined,
+    alignment:
+      alignment === "center" || alignment === "right" || alignment === "both"
+        ? alignment === "both"
+          ? "justify"
+          : alignment
+        : alignment === "left"
+          ? "left"
+          : undefined,
+    boldRatio: visibleCharacters > 0 ? boldCharacters / visibleCharacters : undefined,
+    fontSize: maximumHalfPoints > 0 ? maximumHalfPoints / 2 : undefined
   };
 }
 
@@ -166,10 +276,24 @@ function appendResult(fields: ActiveField[], value: string): void {
   }
 }
 
-function collectTokens(nodes: OrderedNode[], tokens: FieldToken[]): void {
+function collectTokens(
+  nodes: OrderedNode[],
+  tokens: FieldToken[],
+  state: { nextRunIndex: number },
+  run?: { index: number; superscript: boolean }
+): void {
   for (const node of nodes) {
     const name = elementName(node);
     if (!name) {
+      continue;
+    }
+
+    if (name === "r") {
+      const runState = {
+        index: state.nextRunIndex++,
+        superscript: isSuperscriptRun(node)
+      };
+      collectTokens(childNodes(node), tokens, state, runState);
       continue;
     }
 
@@ -177,7 +301,9 @@ function collectTokens(nodes: OrderedNode[], tokens: FieldToken[]): void {
       tokens.push({
         type: "simple",
         value: attribute(node, "instr") ?? "",
-        result: readVisibleText(childNodes(node))
+        result: readVisibleText(childNodes(node)),
+        superscript: run?.superscript,
+        runIndex: run?.index
       });
       continue;
     }
@@ -191,27 +317,40 @@ function collectTokens(nodes: OrderedNode[], tokens: FieldToken[]): void {
     }
 
     if (name === "instrText") {
-      tokens.push({ type: "instruction", value: textContent(node) });
+      tokens.push({ type: "instruction", value: textContent(node), runIndex: run?.index });
       continue;
     }
 
     if (name === "t" || name === "delText") {
-      tokens.push({ type: "text", value: textContent(node) });
+      tokens.push({
+        type: "text",
+        value: textContent(node),
+        superscript: run?.superscript,
+        runIndex: run?.index
+      });
       continue;
     }
 
     if (name === "tab") {
-      tokens.push({ type: "text", value: "\t" });
+      tokens.push({ type: "text", value: "\t", superscript: run?.superscript, runIndex: run?.index });
       continue;
     }
 
     if (name === "br" || name === "cr") {
-      tokens.push({ type: "text", value: "\n" });
+      tokens.push({ type: "text", value: "\n", superscript: run?.superscript, runIndex: run?.index });
       continue;
     }
 
-    collectTokens(childNodes(node), tokens);
+    collectTokens(childNodes(node), tokens, state, run);
   }
+}
+
+function isSuperscriptRun(run: OrderedNode): boolean {
+  const properties = childNodes(run).find((node) => elementName(node) === "rPr");
+  const verticalAlign = properties
+    ? childNodes(properties).find((node) => elementName(node) === "vertAlign")
+    : undefined;
+  return verticalAlign ? attribute(verticalAlign, "val") === "superscript" : false;
 }
 
 function readVisibleText(nodes: OrderedNode[]): string {
@@ -271,21 +410,99 @@ function readParagraphStyleId(paragraph: OrderedNode): string | undefined {
   return styleNode ? attribute(styleNode, "val") : undefined;
 }
 
-function collectParagraphNodes(nodes: OrderedNode[], result: OrderedNode[]): void {
+function createNumberingResolver(nodes: OrderedNode[]): NumberingResolver {
+  const numberingNode = findElement(nodes, "numbering");
+  const levels = new Map<string, NumberingLevel>();
+  const numberToAbstract = new Map<string, string>();
+  const counters = new Map<string, number>();
+
+  if (numberingNode) {
+    for (const abstractNode of childNodes(numberingNode).filter(
+      (node) => elementName(node) === "abstractNum"
+    )) {
+      const abstractId = attribute(abstractNode, "abstractNumId");
+      if (!abstractId) {
+        continue;
+      }
+      for (const levelNode of childNodes(abstractNode).filter((node) => elementName(node) === "lvl")) {
+        const level = attribute(levelNode, "ilvl") ?? "0";
+        const startNode = childNodes(levelNode).find((node) => elementName(node) === "start");
+        const formatNode = childNodes(levelNode).find((node) => elementName(node) === "numFmt");
+        const textNode = childNodes(levelNode).find((node) => elementName(node) === "lvlText");
+        levels.set(`${abstractId}:${level}`, {
+          start: Number(startNode ? attribute(startNode, "val") : "1") || 1,
+          format: formatNode ? attribute(formatNode, "val") ?? "decimal" : "decimal",
+          text: textNode ? attribute(textNode, "val") ?? `%${Number(level) + 1}` : `%${Number(level) + 1}`
+        });
+      }
+    }
+
+    for (const numberNode of childNodes(numberingNode).filter((node) => elementName(node) === "num")) {
+      const numberId = attribute(numberNode, "numId");
+      const abstractNode = childNodes(numberNode).find((node) => elementName(node) === "abstractNumId");
+      const abstractId = abstractNode ? attribute(abstractNode, "val") : undefined;
+      if (numberId && abstractId) {
+        numberToAbstract.set(numberId, abstractId);
+      }
+    }
+  }
+
+  return {
+    resolve(paragraph) {
+      const properties = childNodes(paragraph).find((node) => elementName(node) === "pPr");
+      const numberProperties = properties
+        ? childNodes(properties).find((node) => elementName(node) === "numPr")
+        : undefined;
+      if (!numberProperties) {
+        return undefined;
+      }
+
+      const numberIdNode = childNodes(numberProperties).find((node) => elementName(node) === "numId");
+      const levelNode = childNodes(numberProperties).find((node) => elementName(node) === "ilvl");
+      const numberId = numberIdNode ? attribute(numberIdNode, "val") : undefined;
+      const level = levelNode ? attribute(levelNode, "val") ?? "0" : "0";
+      if (!numberId || numberId === "0") {
+        return undefined;
+      }
+
+      const abstractId = numberToAbstract.get(numberId);
+      const definition = abstractId ? levels.get(`${abstractId}:${level}`) : undefined;
+      if (!definition || definition.format !== "decimal") {
+        return undefined;
+      }
+
+      const key = `${numberId}:${level}`;
+      const value = counters.get(key) ?? definition.start;
+      counters.set(key, value + 1);
+      return definition.text.replace(new RegExp(`%${Number(level) + 1}`, "g"), String(value));
+    }
+  };
+}
+
+function collectParagraphNodes(
+  nodes: OrderedNode[],
+  result: ParagraphNode[],
+  container: "body" | "table" = "body"
+): void {
   for (const node of nodes) {
     const name = elementName(node);
     if (name === "p") {
-      result.push(node);
+      result.push({ node, container });
+      continue;
+    }
+
+    if (name === "tbl") {
+      collectParagraphNodes(childNodes(node), result, "table");
       continue;
     }
 
     if (name === "tr") {
-      collectParagraphNodes(childNodes(node), result);
-      result.push({ p: [] });
+      collectParagraphNodes(childNodes(node), result, "table");
+      result.push({ node: { p: [] }, container: "table" });
       continue;
     }
 
-    collectParagraphNodes(childNodes(node), result);
+    collectParagraphNodes(childNodes(node), result, container);
   }
 }
 

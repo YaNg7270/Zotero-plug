@@ -1,4 +1,4 @@
-const BRACKETED_NUMBERS = /[\[\(（【]([0-9,\s;\-–—]+)[\]\)）】]/;
+const BRACKETED_NUMBERS = /[\[\(（【]([0-9,，\s;；\-–—]+)[\]\)）】]/;
 const SUPERSCRIPT_DIGITS: Record<string, string> = {
   "⁰": "0",
   "¹": "1",
@@ -20,12 +20,9 @@ export function extractCitationNumbers(formattedCitation: string): string[] {
     return expandNumberExpression(bracketed[1]);
   }
 
-  const superscript = Array.from(normalized)
-    .map((char) => SUPERSCRIPT_DIGITS[char] ?? "")
-    .join("");
-
-  if (superscript.length > 0) {
-    return [superscript];
+  const superscript = normalizeSuperscriptExpression(normalized);
+  if (superscript && /\d/.test(superscript)) {
+    return expandNumberExpression(superscript);
   }
 
   const plainNumber = normalized.match(/^\d+$/);
@@ -48,6 +45,10 @@ export function expandNumberExpression(expression: string): string[] {
       const end = Number(range[2]);
       const step = start <= end ? 1 : -1;
 
+      if (Math.abs(end - start) > 500) {
+        continue;
+      }
+
       for (let current = start; current !== end + step; current += step) {
         results.push(String(current));
       }
@@ -63,5 +64,30 @@ export function expandNumberExpression(expression: string): string[] {
 }
 
 export function hasPlainNumericCitation(text: string): boolean {
-  return /(?:^|[\s.;,，。；])[\[\(（【][0-9,\s;\-–—]+[\]\)）】]/.test(text);
+  return /(?:^|[\s.;,，。；])[\[\(（【][0-9,，\s;；\-–—]+[\]\)）】]/.test(text);
+}
+
+export function normalizeSuperscriptExpression(value: string): string | undefined {
+  let normalized = "";
+  let hasSuperscriptDigit = false;
+
+  for (const char of Array.from(value.trim())) {
+    const digit = SUPERSCRIPT_DIGITS[char];
+    if (digit !== undefined) {
+      normalized += digit;
+      hasSuperscriptDigit = true;
+      continue;
+    }
+    if (char === "⁻" || char === "–" || char === "—" || char === "-") {
+      normalized += "-";
+      continue;
+    }
+    if (char === "," || char === "，" || char === ";" || char === "；" || /\s/.test(char)) {
+      normalized += char;
+      continue;
+    }
+    return undefined;
+  }
+
+  return hasSuperscriptDigit ? normalized : undefined;
 }

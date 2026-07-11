@@ -1,4 +1,4 @@
-import type { CitationAnomaly, CitationOccurrence, RawWordField } from "../types";
+import type { CitationAnomalyDraft, CitationOccurrence, RawWordField } from "../types";
 import { hashText } from "./hash";
 import { extractCitationNumbers } from "./numbering";
 
@@ -52,7 +52,7 @@ export interface ParsedCitationField {
   items: ParsedCitationItem[];
   formattedCitation: string;
   fieldCodeHash: string;
-  anomalies: CitationAnomaly[];
+  anomalies: CitationAnomalyDraft[];
 }
 
 export function isLikelyZoteroField(field: RawWordField): boolean {
@@ -66,7 +66,7 @@ export function isLikelyZoteroField(field: RawWordField): boolean {
 
 export function parseZoteroField(
   field: RawWordField,
-  occurrenceContext: Omit<CitationOccurrence, "formattedCitation" | "fieldCodeHash">
+  occurrenceContext: Omit<CitationOccurrence, "formattedCitation" | "fieldCodeHash" | "detectionMethod">
 ): ParsedCitationField {
   const fieldCodeHash = hashText(field.code);
   const formattedCitation = normalizeFieldResult(field.result);
@@ -75,7 +75,8 @@ export function parseZoteroField(
     sectionTitle: occurrenceContext.sectionTitle,
     nearbyText: occurrenceContext.nearbyText,
     formattedCitation,
-    fieldCodeHash
+    fieldCodeHash,
+    locatorId: field.locatorId
   };
 
   try {
@@ -99,7 +100,15 @@ export function parseZoteroField(
 
     const numbers = extractCitationNumbers(formattedCitation);
     const items = citationItems.map((item, index) => toParsedCitationItem(item, numbers[index]));
-    const anomalies: CitationAnomaly[] = [];
+    const anomalies: CitationAnomalyDraft[] = [];
+
+    if (!formattedCitation) {
+      anomalies.push({
+        ...baseAnomaly,
+        type: "empty_zotero_field_result",
+        message: "检测到 Zotero 引文字段，但字段显示结果为空。"
+      });
+    }
 
     if (numbers.length > 0 && numbers.length !== citationItems.length) {
       anomalies.push({

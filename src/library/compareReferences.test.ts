@@ -34,6 +34,8 @@ function wordReference(overrides: Partial<CitationEntry> = {}): CitationEntry {
     citationNumbers: ["1"],
     occurrenceCount: 1,
     occurrences: [],
+    sources: ["zotero"],
+    usageStatus: "cited",
     ...overrides
   };
 }
@@ -61,6 +63,26 @@ describe("reference normalization", () => {
 });
 
 describe("library comparison", () => {
+  it("excludes bibliography-only entries from Word citation statistics", () => {
+    const report = compareReferenceSets(
+      [
+        wordReference(),
+        wordReference({
+          entryId: "word-2",
+          title: "Only in bibliography",
+          citationNumbers: ["2"],
+          occurrenceCount: 0,
+          usageStatus: "bibliography_only"
+        })
+      ],
+      [libraryReference()],
+      collection
+    );
+
+    expect(report.stats.wordReferences).toBe(1);
+    expect(report.stats.matched).toBe(1);
+  });
+
   it("matches different Zotero keys by DOI", () => {
     const report = compareReferenceSets(
       [wordReference({ identifiers: identifiers({ doi: "https://doi.org/10.1000/ABC" }) })],

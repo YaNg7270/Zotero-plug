@@ -96,7 +96,7 @@ describe("Zotero field parsing", () => {
     expect(normalizeHeadingStyle("标题 3")).toBe("Heading3");
   });
 
-  it("links plain-text anomalies to references by citation number", () => {
+  it("attaches plain-text occurrences to an existing numbered Zotero reference", () => {
     const paragraphs: RawWordParagraph[] = [
       { index: 1, text: "Zotero citation [1].", fields: [zoteroField("[1]", ["AAA"])] },
       { index: 2, text: "Plain text citation [1].", fields: [] }
@@ -104,8 +104,9 @@ describe("Zotero field parsing", () => {
 
     const report = buildCitationMapReport(paragraphs);
 
-    expect(report.anomalies[0].citationNumbers).toEqual(["1"]);
-    expect(report.anomalies[0].entryIds).toEqual(["http://zotero.org/users/local/items/AAA"]);
+    expect(report.anomalies).toHaveLength(0);
+    expect(report.references[0].occurrenceCount).toBe(2);
+    expect(report.references[0].occurrences[1].detectionMethod).toBe("bracketed_numeric");
   });
 
   it("does not flag bibliography paragraphs as plain-text citations", () => {
@@ -113,7 +114,13 @@ describe("Zotero field parsing", () => {
       { index: 1, text: "[1] Example bibliography item.", styleBuiltIn: "Bibliography", fields: [] }
     ];
 
-    expect(buildCitationMapReport(paragraphs).anomalies).toHaveLength(0);
+    const report = buildCitationMapReport(paragraphs);
+    expect(report.anomalies.some((anomaly) => anomaly.type === "suspected_plain_text_citation")).toBe(false);
+    expect(report.anomalies.map((anomaly) => anomaly.type)).toEqual(expect.arrayContaining([
+      "bibliography_entry_not_cited",
+      "incomplete_bibliography_metadata"
+    ]));
+    expect(report.references[0]).toMatchObject({ usageStatus: "bibliography_only", occurrenceCount: 0 });
   });
 
   it("does not treat a Zotero bibliography field as a citation field", () => {
@@ -133,7 +140,12 @@ describe("Zotero field parsing", () => {
     ];
 
     const report = buildCitationMapReport(paragraphs);
-    expect(report.references).toHaveLength(0);
-    expect(report.anomalies).toHaveLength(0);
+    expect(report.references).toHaveLength(1);
+    expect(report.references[0].usageStatus).toBe("bibliography_only");
+    expect(report.anomalies.some((anomaly) => anomaly.type === "suspected_plain_text_citation")).toBe(false);
+    expect(report.anomalies.map((anomaly) => anomaly.type)).toEqual(expect.arrayContaining([
+      "bibliography_entry_not_cited",
+      "incomplete_bibliography_metadata"
+    ]));
   });
 });

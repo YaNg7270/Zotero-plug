@@ -43,6 +43,16 @@ function flatOpc(body: string): string {
       </w:document>
     </pkg:xmlData>
   </pkg:part>
+  <pkg:part pkg:name="/word/numbering.xml">
+    <pkg:xmlData>
+      <w:numbering>
+        <w:abstractNum w:abstractNumId="1">
+          <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>
+        </w:abstractNum>
+        <w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
+      </w:numbering>
+    </pkg:xmlData>
+  </pkg:part>
 </pkg:package>`;
 }
 
@@ -75,6 +85,8 @@ describe("Word Open XML parsing", () => {
       type: "Addin",
       locatorId: "zotero:1:2:test-citation"
     });
+    expect(paragraphs[1].fields[0].resultStart).toBe(paragraphs[1].text.indexOf("[3-5]"));
+    expect(paragraphs[1].fields[0].resultEnd).toBe(paragraphs[1].text.indexOf("[3-5]") + 5);
 
     const report = buildCitationMapReport(paragraphs, "测试文档");
     expect(report.references.map((entry) => entry.citationNumbers[0])).toEqual(["3", "4", "5"]);
@@ -128,6 +140,39 @@ describe("Word Open XML parsing", () => {
 
     expect(paragraphs.map((paragraph) => paragraph.text)).toEqual(["表头", "", "数据", "", "表后正文"]);
     expect(paragraphs[4].index).toBe(5);
+    expect(paragraphs.slice(0, 4).every((paragraph) => paragraph.container === "table")).toBe(true);
+  });
+
+  it("preserves superscript runs and resolves automatic decimal list labels", () => {
+    const paragraphs = parseWordOpenXml(
+      flatOpc(`
+        <w:p>
+          <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+          <w:r><w:t>自动编号条目</w:t></w:r>
+        </w:p>
+        <w:p>
+          <w:r><w:t>上标引用</w:t></w:r>
+          <w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>3,4</w:t></w:r>
+        </w:p>
+      `)
+    );
+
+    expect(paragraphs[0].listLabel).toBe("1.");
+    expect(paragraphs[1].textRuns).toEqual([
+      { text: "上标引用", start: 0, end: 4, superscript: false },
+      { text: "3,4", start: 4, end: 7, superscript: true }
+    ]);
+  });
+
+  it("extracts heading formatting evidence from paragraph XML", () => {
+    const paragraphs = parseWordOpenXml(
+      flatOpc(`<w:p>
+        <w:pPr><w:outlineLvl w:val="1"/><w:jc w:val="center"/></w:pPr>
+        <w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr><w:t>研究方法</w:t></w:r>
+      </w:p>`)
+    );
+
+    expect(paragraphs[0]).toMatchObject({ outlineLevel: 2, alignment: "center", boldRatio: 1, fontSize: 16 });
   });
 
   it("parses a nine-chapter document fixture within the performance budget", () => {

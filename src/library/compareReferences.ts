@@ -25,6 +25,7 @@ export function compareReferenceSets(
   collection: ZoteroCollectionSummary,
   documentTitle?: string
 ): LibraryComparisonReport {
+  const citedWordReferences = wordReferences.filter((reference) => reference.usageStatus === "cited");
   const deduplicatedByKey = uniqueBy(libraryReferences, (reference) => reference.key);
   const { canonicalReferences, duplicateGroups } = canonicalizeLibrary(deduplicatedByKey);
   const matched: LibraryComparisonReport["matched"] = [];
@@ -33,7 +34,7 @@ export function compareReferenceSets(
   const usedLibraryKeys = new Set<string>();
   const candidateLibraryKeys = new Set<string>();
 
-  for (const wordReference of wordReferences) {
+  for (const wordReference of citedWordReferences) {
     const match = findAutomaticMatch(wordReference, canonicalReferences);
     if (match) {
       matched.push({
@@ -69,7 +70,7 @@ export function compareReferenceSets(
     collection,
     recursive: true,
     stats: {
-      wordReferences: wordReferences.length,
+      wordReferences: citedWordReferences.length,
       libraryReferences: canonicalReferences.length,
       matched: matched.length,
       missingFromLibrary: missingFromLibrary.length,

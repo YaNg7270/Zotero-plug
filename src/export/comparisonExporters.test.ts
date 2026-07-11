@@ -33,7 +33,9 @@ const report: LibraryComparisonReport = {
       identifiers: { doi: "10.1000/missing", zoteroItemKeys: [] },
       citationNumbers: ["1"],
       occurrenceCount: 1,
-      occurrences: []
+      occurrences: [],
+      sources: ["numbered_bibliography"],
+      usageStatus: "cited"
     }
   ],
   unusedInWord: [],
